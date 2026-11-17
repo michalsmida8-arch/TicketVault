@@ -275,4 +275,4 @@ function markDeleted(db, id) {
   for (const [k, v] of Object.entries(db._deletedTickets)) if (v < cutoff) delete db._deletedTickets[k];
 }
 
-module.exports = { markDeleted, applySale, findOpenTicket, findDoneTicket, cancelSale, words, splitSeats };
+module.exports = { markDeleted, applySale, findOpenTicket, findDoneTicket, cancelSale, words, splitSeats, seatList };

@@ -636,14 +636,18 @@ test('SyncSeats sale → parsed sale stages, payout in EUR, buyer and seats', ()
   assert.equal(_parsedFor({ ...sale, payout: { amount: { amount: '300.00', currency: 'USD' }, amount_eur: null, status: 'awaiting_marketplace' } }, 'sold').currency, 'USD');
 });
 
-test('SyncSeats draft body: section only, never published, money as strings', () => {
+test('SyncSeats draft body: seated row + seats, standing fallback, never published, money as strings', () => {
   const { _draftBody } = require('../src/syncseats');
   const t = { id: 'tk1', section: 'A25', row: '1', seat: '3, 4' };
   const b = _draftBody(t, { eventId: 'b'.repeat(24), quantity: 2, price: 140, faceValue: 45.5, cost: 70.123 });
   assert.equal(b.publish, false);
   const g = b.listings[0];
   assert.deepEqual([g.section, g.row, g.seats, g.quantity, g.price_per_ticket, g.face_value.amount, g.cost_per_ticket.amount, g.split, g.reference],
-    ['A25', undefined, undefined, 2, { amount: '140.00', currency: 'EUR' }, '45.50', '70.12', 'no_singles', 'tk1']);
+    ['A25', '1', ['3', '4'], undefined, { amount: '140.00', currency: 'EUR' }, '45.50', '70.12', 'no_singles', 'tk1']);
+  assert.deepEqual(_draftBody({ ...t, seat: '20–21' }, { eventId: 'b'.repeat(24), quantity: 2, price: 1 }).listings[0].seats, ['20', '21']);
+  // seats unknown or not matching the quantity → standing
+  const g2 = _draftBody({ ...t, seat: '' }, { eventId: 'b'.repeat(24), quantity: 2, price: 1 }).listings[0];
+  assert.deepEqual([g2.row, g2.seats, g2.quantity], [undefined, undefined, 2]);
   assert.throws(() => _draftBody(t, { eventId: 'x', quantity: 2, price: 1 }), /akce/);
   const { _shortSection } = require('../src/syncseats');
   assert.deepEqual(['Sektor C-Oberrang – Block 131', 'Sektor D – Block 13.1 Home-Area', 'A25', 'Lower Tier East Stand 108'].map(_shortSection), ['Block 131', 'Block 13.1', 'A25', 'Lower Tier East St']);

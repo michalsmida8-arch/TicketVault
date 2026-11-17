@@ -82,9 +82,12 @@ function draftBody(t, b) {
   if (!/^[a-f0-9]{24}$/.test(String(b.eventId || ''))) throw new SyncSeatsError('Chybí akce z katalogu SyncSeats.', 400);
   if (!(quantity > 0 && quantity <= 50) || !(price > 0)) throw new SyncSeatsError('Chybí počet nebo cena.', 400);
   const currency = b.currency === 'USD' ? 'USD' : 'EUR';
-  // Michal's rule: section only, no row or seats → SyncSeats takes it as `quantity` tickets in that section.
+  // Seated like on the marketplaces themselves: real row + seats (Michal, 17. 11.). Without both the API
+  // only knows standing tickets (`quantity`, row "GA"), so that stays the fallback.
+  const seats = require('./ingest/sales').seatList(t.seat) || [];
+  const seated = t.row && seats.length === quantity && seats.every(s => /^[A-Za-z0-9]{1,10}$/.test(s));
   const group = {
-    quantity, price_per_ticket: money(price, currency),
+    ...(seated ? { row: String(t.row).trim().slice(0, 20), seats } : { quantity }), price_per_ticket: money(price, currency),
     ticket_type: TYPES.includes(b.ticketType) ? b.ticketType : 'mobile_transfer',
     split: SPLITS.includes(b.split) ? b.split : (quantity > 1 ? 'no_singles' : 'any'),
     reference: String(t.id).slice(0, 100), internal_note: `TicketVault ${t.id}`.slice(0, 500)
