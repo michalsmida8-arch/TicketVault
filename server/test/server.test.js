@@ -653,3 +653,15 @@ test('SyncSeats draft body: seated row + seats, standing fallback, never publish
   assert.deepEqual(['Sektor C-Oberrang – Block 131', 'Sektor D – Block 13.1 Home-Area', 'A25', 'Lower Tier East Stand 108'].map(_shortSection), ['Block 131', 'Block 13.1', 'A25', 'Lower Tier East St']);
   assert.throws(() => _draftBody(t, { eventId: 'b'.repeat(24), quantity: 2, price: 0 }), /cena/);
 });
+
+test('SyncSeats: a draft published in SyncSeats marks the ticket listed, drafts and sold tickets stay', () => {
+  const { _applyListingStates } = require('../src/syncseats');
+  const db = { tickets: [
+    { id: 'a', status: 'available', externalIds: { syncseatsListingId: 'L1' }, listing: { status: 'prefilled' } },
+    { id: 'b', status: 'available', externalIds: { syncseatsListingId: 'L2' } },
+    { id: 'c', status: 'sold', externalIds: { syncseatsListingId: 'L3' } }] };
+  const n = _applyListingStates(db, { L1: { id: 'L1', status: 'live', price_per_ticket: { amount: '33.02', currency: 'USD' } }, L2: { id: 'L2', status: 'draft' }, L3: { id: 'L3', status: 'live' } }, 'now');
+  assert.equal(n, 1);
+  assert.deepEqual(db.tickets.map(t => t.status), ['listed', 'available', 'sold']);
+  assert.deepEqual([db.tickets[0].platform, db.tickets[0].listing.status, db.tickets[0]._serverAt], ['SyncSeats', 'listed', 'now']);
+});

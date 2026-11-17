@@ -162,9 +162,40 @@ function parsedFor(sale, stage) {
 }
 
 let polling = false;
+// Drafts Michal published in SyncSeats → the ticket becomes listed. listings: id → Listing from GET /listings/{id}.
+const ON_SALE = ['live', 'partially_sold', 'queued', 'pending_event'];
+function applyListingStates(db, listings, now = new Date().toISOString()) {
+  let marked = 0;
+  for (const t of db.tickets) {
+    const l = listings[(t.externalIds || {}).syncseatsListingId];
+    if (!l || String(t.status || 'available').toLowerCase() !== 'available' || !ON_SALE.includes(l.status)) continue;
+    const price = l.price_per_ticket || {};
+    t.status = 'listed';
+    t.platform = 'SyncSeats';
+    t.listing = { ...(t.listing || {}), platform: 'SyncSeats', status: 'listed', inactive: false, listingId: l.id, listedAt: now, syncedFrom: 'syncseats',
+      syncseats: { ...((t.listing || {}).syncseats || {}), status: l.status, price } };
+    t.updated = t._serverAt = now;
+    marked++;
+  }
+  return marked;
+}
+async function syncListings(user, key) {
+  if (isTestKey(key)) return 0; // sandbox drafts never touch real tickets
+  const ids = store.loadBucket(user.dataKey).tickets
+    .filter(t => String(t.status || 'available').toLowerCase() === 'available' && (t.externalIds || {}).syncseatsListingId)
+    .map(t => t.externalIds.syncseatsListingId);
+  if (!ids.length) return 0;
+  const listings = {};
+  for (const id of ids) listings[id] = await api(key, 'GET', '/listings/' + encodeURIComponent(id)).catch(() => null);
+  let marked = 0;
+  await store.updateBucket(user.dataKey, db => { marked = applyListingStates(db, listings); });
+  return marked;
+}
+
 async function pollUser(user) {
   const key = keyOf(user);
   if (!key) return { skipped: true };
+  const listed = await syncListings(user, key).catch(e => { console.warn('[syncseats] listings', e.message); return 0; });
   const { ingestSale } = require('./ingest/pipeline');
   const since = new Date(Date.now() - 60 * 86400000).toISOString();
   const sales = [];
@@ -189,7 +220,7 @@ async function pollUser(user) {
     }
   }
   await store.updateUsers(us => { const u = us.find(x => x.id === user.id); if (u) u.syncseatsSyncedAt = new Date().toISOString(); });
-  return { sales: sales.length, applied };
+  return { sales: sales.length, applied, listed };
 }
 async function pollAll() {
   if (polling) return;
@@ -205,4 +236,4 @@ function startPoller() {
   setInterval(pollAll, POLL_MINUTES * 60000);
 }
 
-module.exports = { status, setKey, searchEvents, listTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection };
+module.exports = { status, setKey, searchEvents, listTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection, _applyListingStates: applyListingStates };
