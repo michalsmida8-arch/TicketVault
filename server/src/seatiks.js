@@ -12,7 +12,8 @@ const BASE = 'https://api.seatiks.com/v1';
 const POLL_MINUTES = 5;
 
 class SeatiksError extends Error {
-  constructor(message, status = 502, code = null) { super(message); this.status = status; this.code = code; }
+  // 424, not 502: the Cloudflare tunnel swaps 502 bodies for its own HTML page, the app would see no reason.
+  constructor(message, status = 424, code = null) { super(message); this.status = status; this.code = code; }
 }
 
 function keyOf(user) { return (user && user.seatiksKey) || process.env.SEATIKS_KEY || ''; }
@@ -27,11 +28,11 @@ async function api(key, method, path, body, query) {
       method, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000)
     });
-  } catch (e) { throw new SeatiksError('Seatiks nedostupný: ' + e.message, 502, 'network'); }
+  } catch (e) { throw new SeatiksError('Seatiks nedostupný: ' + e.message, 424, 'network'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = data.error || {};
-    throw new SeatiksError(`Seatiks ${res.status}: ${err.message || err.code || 'chyba'}`, res.status === 401 || res.status === 403 ? 400 : 502, err.code || null);
+    throw new SeatiksError(`Seatiks ${res.status}: ${err.message || err.code || 'chyba'}`, res.status === 401 || res.status === 403 ? 400 : 424, err.code || null);
   }
   return data;
 }

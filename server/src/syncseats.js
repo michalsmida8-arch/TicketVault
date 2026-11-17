@@ -10,7 +10,8 @@ const BASE = 'https://www.syncseats.com/api/v1';
 const POLL_MINUTES = 5;
 
 class SyncSeatsError extends Error {
-  constructor(message, status = 502, code = null) { super(message); this.status = status; this.code = code; }
+  // 424, not 502: the Cloudflare tunnel swaps 502 bodies for its own HTML page, the app would see no reason.
+  constructor(message, status = 424, code = null) { super(message); this.status = status; this.code = code; }
 }
 
 function keyOf(user) { return (user && user.syncseatsKey) || ''; }
@@ -26,11 +27,11 @@ async function api(key, method, path, body, query, headers) {
       method, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json', ...(headers || {}) },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000)
     });
-  } catch (e) { throw new SyncSeatsError('SyncSeats nedostupný: ' + e.message, 502, 'network'); }
+  } catch (e) { throw new SyncSeatsError('SyncSeats nedostupný: ' + e.message, 424, 'network'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = data.error || {};
-    throw new SyncSeatsError(`SyncSeats ${res.status}: ${err.message || err.code || 'chyba'}`, res.status === 401 || res.status === 403 ? 400 : 502, err.code || null);
+    throw new SyncSeatsError(`SyncSeats ${res.status}: ${err.message || err.code || 'chyba'}`, res.status === 401 || res.status === 403 ? 400 : 424, err.code || null);
   }
   return data;
 }
@@ -94,8 +95,8 @@ async function listTicket(user, body) {
   if ((t.externalIds || {}).syncseatsListingId) throw new SyncSeatsError('Vstupenka už na SyncSeats je.', 409);
   const req = draftBody(t, b);
   const key = keyOf(user);
-  // Idempotency-Key: a retry for the same ticket returns the first draft instead of a second one.
-  const r = await api(key, 'POST', '/listings', req, null, { 'Idempotency-Key': ('tv-' + t.id).slice(0, 100) });
+  // Idempotency-Key per ticket + content: a retry returns the first draft, a changed price is a new request.
+  const r = await api(key, 'POST', '/listings', req, null, { 'Idempotency-Key': 'tv-' + String(t.id).slice(0, 60) + '-' + require('crypto').createHash('sha1').update(JSON.stringify(req)).digest('hex').slice(0, 16) });
   const item = (r.listings || [])[0];
   if (!item) {
     const s = (r.skipped || [])[0] || {};
