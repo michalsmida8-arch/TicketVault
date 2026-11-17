@@ -645,5 +645,7 @@ test('SyncSeats draft body: section only, never published, money as strings', ()
   assert.deepEqual([g.section, g.row, g.seats, g.quantity, g.price_per_ticket, g.face_value.amount, g.cost_per_ticket.amount, g.split, g.reference],
     ['A25', undefined, undefined, 2, { amount: '140.00', currency: 'EUR' }, '45.50', '70.12', 'no_singles', 'tk1']);
   assert.throws(() => _draftBody(t, { eventId: 'x', quantity: 2, price: 1 }), /akce/);
+  const { _shortSection } = require('../src/syncseats');
+  assert.deepEqual(['Sektor C-Oberrang – Block 131', 'Sektor D – Block 13.1 Home-Area', 'A25', 'Lower Tier East Stand 108'].map(_shortSection), ['Block 131', 'Block 13.1', 'A25', 'Lower Tier East St']);
   assert.throws(() => _draftBody(t, { eventId: 'b'.repeat(24), quantity: 2, price: 0 }), /cena/);
 });

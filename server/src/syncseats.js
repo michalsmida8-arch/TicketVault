@@ -68,6 +68,14 @@ const TYPES = ['eticket', 'mobile', 'mobile_transfer'];
 const SPLITS = ['any', 'no_singles', 'none', 'pairs'];
 const money = (n, currency) => ({ amount: (Math.round(Number(n) * 100) / 100).toFixed(2), currency });
 
+// AXS, Gametime, SeatGeek, … take sections of at most 18 characters: "Sektor C-Oberrang – Block 131" → "Block 131".
+function shortSection(s) {
+  s = String(s).trim();
+  if (s.length <= 18) return s;
+  const b = s.match(/\b(block|blok|sektor|section|sec)\s*([A-Za-z]?\d+(?:\.\d+)?[A-Za-z]?)/gi);
+  return (b ? b[b.length - 1] : s).slice(0, 18);
+}
+
 // body: { ticketId, eventId, eventName, quantity, price, currency (EUR|USD), faceValue, cost, ticketType, split }
 function draftBody(t, b) {
   const quantity = parseInt(b.quantity, 10), price = Number(b.price);
@@ -81,7 +89,7 @@ function draftBody(t, b) {
     split: SPLITS.includes(b.split) ? b.split : (quantity > 1 ? 'no_singles' : 'any'),
     reference: String(t.id).slice(0, 100), internal_note: `TicketVault ${t.id}`.slice(0, 500)
   };
-  if (t.section) group.section = String(t.section).slice(0, 50);
+  if (t.section) group.section = shortSection(t.section);
   if (Number(b.faceValue) > 0) group.face_value = money(b.faceValue, currency);
   if (Number(b.cost) > 0) group.cost_per_ticket = money(b.cost, currency);
   return { event_id: String(b.eventId), publish: false, listings: [group] };
@@ -194,4 +202,4 @@ function startPoller() {
   setInterval(pollAll, POLL_MINUTES * 60000);
 }
 
-module.exports = { status, setKey, searchEvents, listTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody };
+module.exports = { status, setKey, searchEvents, listTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection };
