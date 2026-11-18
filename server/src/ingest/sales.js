@@ -65,7 +65,14 @@ function findOpenTicket(db, p) {
   if (!p.eventDate || !p.event) return { match: null, candidates: [], by: 'no-event-data' };
   const w = words(p.event);
   const qty = Number(p.quantity) || 1;
-  let c = open.filter(t => t.eventDate === p.eventDate && [...words(t.eventName)].some(x => w.has(x)) && (Number(t.quantity) || 1) >= qty);
+  const day = s => String(s || '').slice(0, 10); // inventory dates may carry a time ("2027-01-12T18:30:00")
+  const shared = t => [...words(t.eventName)].filter(x => w.has(x)).length;
+  let c = open.filter(t => day(t.eventDate) === day(p.eventDate) && shared(t) >= 1 && (Number(t.quantity) || 1) >= qty);
+  // Football gets moved for TV: nothing that day → ±3 days, both teams' words, exactly one ticket.
+  if (!c.length) {
+    const near = open.filter(t => Math.abs(Date.parse(day(t.eventDate)) - Date.parse(day(p.eventDate))) <= 3 * 86400000 && shared(t) >= 2 && (Number(t.quantity) || 1) >= qty);
+    if (near.length === 1) return { match: near[0], candidates: near, by: 'event+near-date' };
+  }
   if (c.length > 1) {
     // tie-breakers: listed on the same marketplace, then exact quantity, then section
     const plat = String(p.platform || '').toLowerCase();

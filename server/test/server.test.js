@@ -665,3 +665,14 @@ test('SyncSeats: a draft published in SyncSeats marks the ticket listed, drafts 
   assert.deepEqual(db.tickets.map(t => t.status), ['listed', 'available', 'sold']);
   assert.deepEqual([db.tickets[0].platform, db.tickets[0].listing.status, db.tickets[0]._serverAt], ['SyncSeats', 'listed', 'now']);
 });
+
+test('sale matching: event day ignores the time, a TV-moved football match within 3 days still matches', () => {
+  const { findOpenTicket } = require('../src/ingest/sales');
+  const db = { tickets: [
+    { id: 'stu', status: 'available', eventName: 'RB Leipzig vs. VfB Stuttgart', eventDate: '2027-01-12T18:30:00', quantity: 3 },
+    { id: 'tot', status: 'listed', eventName: 'Tottenham Hotspur v Arsenal', eventDate: '2026-12-05', quantity: 2 },
+    { id: 'tot2', status: 'listed', eventName: 'Tottenham Hotspur v Chelsea', eventDate: '2026-12-20', quantity: 2 }] };
+  assert.equal(findOpenTicket(db, { event: 'RB Leipzig vs VfB Stuttgart', eventDate: '2027-01-12', quantity: 2 }).match.id, 'stu');
+  assert.equal(findOpenTicket(db, { event: 'Tottenham Hotspur vs Arsenal FC', eventDate: '2026-12-06', quantity: 2 }).match.id, 'tot');
+  assert.equal(findOpenTicket(db, { event: 'Arsenal vs Everton', eventDate: '2026-12-06', quantity: 2 }).match, null); // one shared word is not enough off-day
+});
