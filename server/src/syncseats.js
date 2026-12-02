@@ -196,6 +196,8 @@ async function pollUser(user) {
   const key = keyOf(user);
   if (!key) return { skipped: true };
   const listed = await syncListings(user, key).catch(e => { console.warn('[syncseats] listings', e.message); return 0; });
+  const purchases = isTestKey(key) ? 0 : await require('./syncseats-inventory').syncPurchases(user, key, api, searchEvents)
+    .catch(e => { console.warn('[syncseats] inventory', e.message); return 0; });
   const { ingestSale } = require('./ingest/pipeline');
   const since = new Date(Date.now() - 60 * 86400000).toISOString();
   const sales = [];
@@ -220,7 +222,7 @@ async function pollUser(user) {
     }
   }
   await store.updateUsers(us => { const u = us.find(x => x.id === user.id); if (u) u.syncseatsSyncedAt = new Date().toISOString(); });
-  return { sales: sales.length, applied, listed };
+  return { sales: sales.length, applied, listed, purchases };
 }
 async function pollAll() {
   if (polling) return;

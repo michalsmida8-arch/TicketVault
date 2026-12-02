@@ -676,3 +676,20 @@ test('sale matching: event day ignores the time, a TV-moved football match withi
   assert.equal(findOpenTicket(db, { event: 'Tottenham Hotspur vs Arsenal FC', eventDate: '2026-12-06', quantity: 2 }).match.id, 'tot');
   assert.equal(findOpenTicket(db, { event: 'Arsenal vs Everton', eventDate: '2026-12-06', quantity: 2 }).match, null); // one shared word is not enough off-day
 });
+
+test('SyncSeats inventory sync: Premier League stays out, purchases map to inventory fields', () => {
+  const { _isPremierLeague, _parseIcs, _inventoryBody, _candidates } = require('../src/syncseats-inventory');
+  const fx = _parseIcs('BEGIN:VEVENT\r\nSUMMARY:Arsenal v Man City\r\nDTSTART:20261128T173000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Crystal Palace v Manchester United\r\nDTSTART:20261212T150000Z\r\nEND:VEVENT\r\n');
+  assert.equal(fx.length, 2);
+  assert.equal(_isPremierLeague({ eventName: 'Arsenal FC vs Manchester City FC', eventDate: '2026-11-29' }, fx), true);   // moved a day
+  assert.equal(_isPremierLeague({ eventName: 'Crystal Palace - Manchester United', eventDate: '2026-12-12' }, fx), true);
+  assert.equal(_isPremierLeague({ eventName: 'Arsenal v Borussia Dortmund', eventDate: '2026-11-24' }, fx), false);         // UCL, not PL
+  assert.equal(_isPremierLeague({ eventName: 'Backstreet Boys', eventDate: '2027-07-30' }, fx), false);
+  const b = _inventoryBody({ id: 't1', quantity: 2, seat: '20–21', section: '218 Kern D', row: '10', purchasePrice: 121.75, currency: 'EUR', purchasePlatform: 'Ticketmaster', purchaseDate: '2026-12-01' }, { id: 'e'.repeat(24) });
+  assert.deepEqual([b.seats, b.quantity, b.purchase.amount, b.purchase.date], [['20', '21'], undefined, { amount: '243.50', currency: 'EUR' }, '2026-12-01']);
+  assert.equal(_inventoryBody({ id: 't2', quantity: 3, seat: '', purchasePrice: 1800, currency: 'CZK' }, { id: 'e'.repeat(24) }).purchase, undefined);
+  const db = { tickets: [{ id: 'old', created: '2026-11-30T10:00:00Z', eventName: 'X', eventDate: '2027-01-01' },
+    { id: 'new', created: '2026-12-02T10:00:00Z', eventName: 'Y', eventDate: '2027-01-01' },
+    { id: 'listed', created: '2026-12-02T10:00:00Z', eventName: 'Z', eventDate: '2027-01-01', externalIds: { syncseatsListingId: 'l' } }] };
+  assert.deepEqual(_candidates(db).map(t => t.id), ['new']);
+});
