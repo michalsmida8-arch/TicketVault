@@ -91,6 +91,7 @@ const server = app.listen(cfg.PORT, cfg.HOST, () => {
   require('./digest').startAlertScheduler();
   require('./seatiks').startPoller();
   require('./syncseats').startPoller();
+require('./urgent').start();   // phone-call alarm for urgent deliveries (Bland.ai, .env BLAND_API_KEY)
 });
 
 function shutdown() {
