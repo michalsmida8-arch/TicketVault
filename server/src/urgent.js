@@ -1,14 +1,18 @@
 'use strict';
 // Every 10 minutes: things that need Michal soon → one phone call each (call.js; dedupe + daily cap there).
 //   1. SyncSeats sale awaiting delivery, in-hand deadline within 3 h
-//   2. TicketVault ticket sold but not delivered, event within 6 h
+//   2. TicketVault ticket sold but not delivered, event within 24 h (Michal)
 //   3. SyncSeats listing waiting for a choice (fan section / category), event within 24 h
 // Plain HTTP + rules, no AI tokens.
 const store = require('./store');
 const { callMichal } = require('./call');
 
 const H = 3600000;
-const hm = d => new Date(d).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Prague' });
+const day = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
+// "dnes v 18:30" / "zítra v 18:30" / "12. 12. v 18:30"
+const hm = d => { const t = new Date(d).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Prague' });
+  const k = Math.round((Date.parse(day(d)) - Date.parse(day(Date.now()))) / 86400000);
+  return (k === 0 ? 'dnes' : k === 1 ? 'zítra' : new Date(d).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', timeZone: 'Europe/Prague' })) + ' v ' + t; };
 
 async function ssGet(key, path) {
   const r = await fetch('https://www.syncseats.com/api/v1' + path, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(20000) });
@@ -30,14 +34,14 @@ async function checkUser(user, now = Date.now()) {
     for (const l of listings) {
       const start = Date.parse(l.event && l.event.starts_at);
       if (!l.needs_action || !(start - now < 24 * H && start > now)) continue;
-      out.push(callMichal(`Inzerát na ${l.event.name} čeká v SyncSeats na výběr sektoru nebo kategorie, akce začíná v ${hm(start)}.`, 'ss-choice:' + l.id));
+      out.push(callMichal(`Inzerát na ${l.event.name} čeká v SyncSeats na výběr sektoru nebo kategorie, akce začíná ${hm(start)}.`, 'ss-choice:' + l.id));
     }
   }
   for (const t of store.loadBucket(user.dataKey).tickets) {
     if (String(t.status || '').toLowerCase() !== 'sold' || !t.eventDate) continue;
     const start = Date.parse(`${String(t.eventDate).slice(0, 10)}T${/^\d{2}:\d{2}$/.test(t.eventTime || '') ? t.eventTime : '18:00'}:00`);
-    if (!(start - now < 6 * H && start > now)) continue;
-    out.push(callMichal(`Prodané lístky na ${t.eventName}, ${t.quantity} kusy, ještě nejsou doručené a akce začíná v ${hm(start)}.`, 'tv-deliver:' + t.id));
+    if (!(start - now < 24 * H && start > now)) continue;
+    out.push(callMichal(`Prodané lístky na ${t.eventName}, ${t.quantity} kusy, ještě nejsou doručené a akce začíná ${hm(start)}.`, 'tv-deliver:' + t.id));
   }
   return Promise.all(out);
 }
