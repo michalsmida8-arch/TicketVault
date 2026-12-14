@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, shell, screen, session } = require('electron');
 // Czech UI locale for Chromium: date inputs show d. m. rrrr instead of mm/dd/yyyy.
 app.commandLine.appendSwitch('lang', 'cs-CZ');
 // Marketplace panels (<webview>) must look like plain Chrome on the REAL OS. They used to send a
@@ -177,6 +177,16 @@ function clearAuthToken() {
 
 // ============ CONFIG MANAGEMENT ============
 const configPath = path.join(app.getPath('userData'), 'config.json');
+
+// Agent access (server only): "agentDebugPort": 9233 in config.json opens the local CDP port so the morning-check
+// agent reads the already logged-in panels. Must be set before ready; binds to 127.0.0.1 only. Off by default.
+try {
+  const port = Number(JSON.parse(fs.readFileSync(configPath, 'utf-8')).agentDebugPort);
+  if (port > 1024 && port < 65536) {
+    app.commandLine.appendSwitch('remote-debugging-port', String(port));
+    app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+  }
+} catch (_) { /* no config yet */ }
 
 // The self-hosted server replaced the Netlify backend in 1.16. Configs still pointing
 // at Netlify are moved over on load (the old token is useless there, so it is dropped).
@@ -721,7 +731,25 @@ function createWindow() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
 }
 
+// Marketplace panels: sites like SalesPro / inv.viagogo log in with session cookies (no expiry), which Electron drops
+// on quit (Chrome restores them) -> login after every start (Michal, 14. 12. 2026). Give such cookies a 14-day expiry
+// as they are set so the persist: partition keeps them. Logging out on the site still removes them.
+const PANEL_PARTITIONS = ['stubhub', 'viagogo', 'salespro', 'invviagogo', 'seatiks', 'syncseats', 'seatlabs', 'tikey'];
+function keepPanelLogins() {
+  for (const p of PANEL_PARTITIONS) {
+    const ses = session.fromPartition('persist:' + p);
+    ses.cookies.on('changed', (_e, c, _cause, removed) => {
+      if (removed || !c.session) return;
+      const host = String(c.domain || '').replace(/^\./, '');
+      ses.cookies.set({ url: (c.secure ? 'https://' : 'http://') + host + (c.path || '/'), name: c.name, value: c.value,
+        ...(c.hostOnly ? {} : { domain: c.domain }), path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite,
+        expirationDate: Math.floor(Date.now() / 1000) + 14 * 86400 }).catch(() => {});
+    });
+  }
+}
+
 app.whenReady().then(() => {
+  keepPanelLogins();
   createWindow();
 
   // Wire updater events to the current window (window may be recreated, so

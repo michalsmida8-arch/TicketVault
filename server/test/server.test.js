@@ -693,3 +693,21 @@ test('SyncSeats inventory sync: Premier League stays out, purchases map to inven
     { id: 'listed', created: '2026-12-02T10:00:00Z', eventName: 'Z', eventDate: '2027-01-01', externalIds: { syncseatsListingId: 'l' } }] };
   assert.deepEqual(_candidates(db).map(t => t.id), ['new']);
 });
+
+test('agent report: unlisted, burning, undelivered, personal skipped, SyncSeats mismatch + choices', () => {
+  const { buildReport } = require('../src/agent-report');
+  const now = Date.parse('2026-12-14T10:00:00Z');
+  const tickets = [
+    { id: 'a', eventName: 'A', eventDate: '2026-12-16', status: 'available' },
+    { id: 'p', eventName: 'P', eventDate: '2026-12-15', status: 'available', personal: true },
+    { id: 's', eventName: 'S', eventDate: '2026-12-18', status: 'sold' },
+    { id: 'l', eventName: 'L', eventDate: '2027-01-10', status: 'listed', externalIds: { syncseatsListingId: 'gone' } },
+    { id: 'old', eventName: 'O', eventDate: '2026-12-01', status: 'available' }];
+  const ss = { listings: [{ id: 'x', event: { name: 'X' }, section: 'B', marketplaces: [{ id: 'm', name: 'Ticombo', status: 'needs_action', action: { kind: 'fan_section', options: [{ id: 'Home Fans' }] } }] }], sales: [] };
+  const r = buildReport(tickets, ss, now);
+  assert.deepEqual(r.unlisted.map(t => t.id), ['a']);
+  assert.deepEqual(r.burning.map(t => t.id), ['a']);
+  assert.deepEqual(r.undelivered.map(t => t.id), ['s']);
+  assert.deepEqual(r.syncseatsMismatch.map(t => t.id), ['l']);
+  assert.equal(r.syncseatsActions[0].kind, 'fan_section');
+});

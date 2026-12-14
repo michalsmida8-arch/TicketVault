@@ -34,6 +34,20 @@ async function main() {
       try { await w.checkNew('cli'); } finally { lock.release(); await client.logout(); }
       console.log(JSON.stringify(w.status));
     }
+  } else if (cmd === 'agent-report') {
+    console.log(JSON.stringify(await require('./agent-report').run(a1 || 'msmida'), null, 1));
+  } else if (cmd === 'ss-choice') {
+    // node src/cli.js ss-choice <listingId> <marketplaceId> <category|fan_section|seating> "<option id>"
+    const [, listingId, marketplaceId, kind, option] = process.argv.slice(2);
+    if (!listingId || !marketplaceId || !kind || !option) throw new Error('usage: ss-choice <listingId> <marketplaceId> <kind> <option>');
+    const u = store.loadUsers().find(x => x.username === 'msmida');
+    const H = { Authorization: 'Bearer ' + u.syncseatsKey, 'Content-Type': 'application/json' };
+    const l = await (await fetch('https://www.syncseats.com/api/v1/listings/' + listingId, { headers: H })).json();
+    const r = await fetch(`https://www.syncseats.com/api/v1/listings/${listingId}/marketplaces/${marketplaceId}/choice`,
+      { method: 'POST', headers: { ...H, 'If-Match': l.version }, body: JSON.stringify({ kind, option_id: option }) });
+    const j = await r.json().catch(() => ({}));
+    const m = (j.marketplaces || []).find(x => x.id === marketplaceId);
+    console.log(r.status, m ? m.status : JSON.stringify(j).slice(0, 300));
   } else if (cmd === 'reset-checkpoint') {
     if (!a1) throw new Error('usage: reset-checkpoint <mailboxName>');
     store.saveImapState(a1, { lastUid: 0, uidValidity: null });

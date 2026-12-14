@@ -1002,7 +1002,7 @@
         : `<div class="pl-empty">${list.length ? 'V tomhle filtru nic není.' : 'Všechny budoucí vstupenky jsou zalistované nebo prodané.'}</div>`}
       <p class="lst-footnote">StubHub a Viagogo: formulář se jen předvyplní — <strong>Uložit</strong> v panelu tržiště klikáš ty. Po uložení si TicketVault sám přečte ID inzerátu a vstupenku přepne na Zalistováno.
         <strong>Seatiks</strong> zalistuje rovnou přes API na ~20 tržišť (řada a místa skryté, nominální hodnota z nákupní ceny); prodeje ze Seatiks se zapíšou samy.
-        <strong>SyncSeats</strong> uloží inzerát jako koncept (jen sekce, 17 tržišť) — zveřejníš ho v SyncSeats sám; prodeje se zapíšou samy.</p>`;
+        <strong>SyncSeats</strong> uloží inzerát jako koncept (sekce, řada a místa, 17 tržišť) — zveřejníš ho v SyncSeats, nebo řekneš Claudovi „ano“; prodeje se zapíšou samy.</p>`;
   }
 
   function updateBadge() {
