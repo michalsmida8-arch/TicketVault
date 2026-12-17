@@ -465,26 +465,55 @@
     if (!confirm(`SeatLabs se přihlásí do ${ms.length} ${ms.length === 1 ? 'účtu' : 'účtů'} a vygeneruje jejich lístky (≈ ${LAB_PRICE} £ za každý lístek). Pokračovat?`)) return;
     const btn = body.querySelector('#dlvGenerate');
     btn.disabled = true;
-    const errors = [];
-    for (const x of ms) {
-      btn.textContent = `Generuji ${x.owner || x.memberId || x.email}…`;
-      const body2 = generateBody(t, x);
-      if (!body2.module) { errors.push(`${x.team}: SeatLabs modul neznám`); continue; }
-      if (/^arsenal/.test(body2.module) && !body2.proxies) { errors.push(`${x.owner || x.email}: Arsenal jen přes ISP proxy — doplň ji v Členství`); continue; }
-      if (/^arsenal/.test(body2.module)) {
-        const err = await arsenalOneTime(x, body2.proxies, s => { btn.textContent = `${x.owner || x.email}: ${s}…`; });
-        if (err) errors.push(`${x.owner || x.email}: ${err}`);
-        continue;
-      }
-      const r = await inPanel(pageSlGenerate, body2).catch(e => ({ error: e.message }));
-      if (!r || r.error) errors.push(`${x.owner || x.email}: ${r && r.error === 'login' ? 'přihlas se v panelu SeatLabs' : (r && r.error) || 'bez odpovědi'}`);
-      else if (r.failed && r.failed.length) errors.push(...r.failed.filter(f => !/duplicate/i.test(f)).map(f => `${x.owner || x.email}: ${f}`));
-    }
+    const errors = await generateFor(t, ms, s => { btn.textContent = s + '…'; });
     try { ui.links = (await loadLinks(true)).links; } catch (e) { errors.push(e.message); }
     ui.selected = null;
     ui.edited = false;
     render(ui);
     if (errors.length) toast('SeatLabs: ' + errors.join(' · '), 'error', 9000);
+  }
+
+  // Generate the tickets of memberships ms (≈ LAB_PRICE £ per ticket). Returns error strings.
+  async function generateFor(t, ms, say) {
+    const errors = [];
+    for (const x of ms) {
+      const who = x.owner || x.memberId || x.email;
+      say(`Generuji ${who}`);
+      const body2 = generateBody(t, x);
+      if (!body2.module) { errors.push(`${x.team}: SeatLabs modul neznám`); continue; }
+      if (/^arsenal/.test(body2.module) && !body2.proxies) { errors.push(`${who}: Arsenal jen přes ISP proxy — doplň ji v Členství`); continue; }
+      if (/^arsenal/.test(body2.module)) {
+        const err = await arsenalOneTime(x, body2.proxies, s => say(`${who}: ${s}`));
+        if (err) errors.push(`${who}: ${err}`);
+        continue;
+      }
+      const r = await inPanel(pageSlGenerate, body2).catch(e => ({ error: e.message }));
+      if (!r || r.error) errors.push(`${who}: ${r && r.error === 'login' ? 'přihlas se v panelu SeatLabs' : (r && r.error) || 'bez odpovědi'}`);
+      else if (r.failed && r.failed.length) errors.push(...r.failed.filter(f => !/duplicate/i.test(f)).map(f => `${who}: ${f}`));
+    }
+    return errors;
+  }
+
+  // For Jarvis over CDP (Michal, 17. 12.): SeatLabs links for one sold ticket row.
+  // generate:false only looks (free); generate:true is called ONLY after Michal confirmed the cost —
+  // it generates from the ticket's own membership (the one whose e-mail / member id = ticket.account).
+  async function forAgent(ticketId, opts = {}) {
+    const t = ((state.db && state.db.tickets) || []).find(x => x.id === ticketId);
+    if (!t) return { ok: false, error: 'Vstupenka nenalezena' };
+    const need = qtyOf(t);
+    const look = async () => candidatesFor(t, (await loadLinks(true)).links, new Set([t.id])).filter(l => inSoldBlock(t, l)).slice(0, need);
+    let have = await look();
+    const errors = [];
+    if (opts.generate && have.length < need) {
+      const own = membershipsFor(t).filter(x => x.own).map(x => x.m);
+      if (!own.length) return { ok: false, error: 'Členství účtu ' + (t.account || '?') + ' není v Členství – vygeneruj ručně v TicketVaultu', missing: need - have.length };
+      errors.push(...await generateFor(t, own, () => {}));
+      have = await look();
+    }
+    const missing = Math.max(0, need - have.length);
+    return { ok: !missing, errors, missing, cost: missing * LAB_PRICE, currency: 'GBP',
+      links: have.map(l => ({ orderId: l.orderId, block: l.block, row: l.row, seat: l.seat, type: l.type, game: l.game,
+        url: l.link || l.pdf || l.ios || l.android, ios: l.ios || null, android: l.android || null, link: l.link || null, pdf: l.pdf || null })) };
   }
 
   // Arsenal (Michal, 12. 10.): refresh the membership's Digital Pass (re-generating costs nothing), take its
@@ -530,5 +559,5 @@
     setInterval(() => autoRun({ quiet: true }), 10 * 60000);
   }
 
-  window.__delivery = { open, autoRun, rowButton, loadLinks, _match: { sameMatch, sides, words, seatSet, candidatesFor, allocate, buildEmail, generateBody, membershipsFor } };
+  window.__delivery = { open, autoRun, rowButton, loadLinks, forAgent, _match: { sameMatch, sides, words, seatSet, candidatesFor, allocate, buildEmail, generateBody, membershipsFor } };
 })();

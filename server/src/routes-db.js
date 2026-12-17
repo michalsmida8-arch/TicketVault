@@ -3,6 +3,7 @@
 //   GET  /db                    whole bucket
 //   PUT  /db                    replace bucket (server-side inbox items are preserved)
 //   POST /ticket                upsert one ticket
+//   POST /purchase              new purchase from another source (Jarvis 2 / Silently) with duplicate check
 //   DELETE /ticket/:id
 //   POST /tickets/bulk-delete   { ids }
 // plus ingest helpers:
@@ -115,6 +116,29 @@ router.post('/ticket', async (req, res) => {
     return t;
   });
   res.json({ ok: true, ticket: saved });
+});
+
+// POST /purchase – nákup z jiného zdroje (Jarvis 2: checkout/objednávka ze Silently) se stejnou kontrolou
+// duplicit jako nákupy z e-mailů (ingest/purchases.js). Stejné číslo objednávky = vždy 409; podobný lístek
+// (datum + název + počet/cena) = 409 possibleDuplicate, dokud klient nepošle force:true (Michal potvrdil).
+router.post('/purchase', async (req, res) => {
+  const { findDuplicates, buildTicket } = require('./ingest/purchases');
+  const b = req.body || {};
+  const p = { event: String(b.event || '').trim(), eventDate: String(b.eventDate || '').slice(0, 10), eventTime: b.eventTime || '', venue: b.venue || '',
+    section: b.section || '', row: b.row || '', seat: b.seat || '', quantity: Number(b.quantity) || 0,
+    totalAmount: Number(b.totalAmount) || null, pricePerTicket: Number(b.pricePerTicket) || null, currency: b.currency || 'EUR',
+    orderId: b.orderId ? String(b.orderId) : '', platform: b.platform || 'Ticketmaster', accountEmail: b.accountEmail || '', category: b.category || 'concert' };
+  if (!p.event || !/^\d{4}-\d{2}-\d{2}$/.test(p.eventDate) || !(p.quantity > 0)) return res.status(400).json({ error: 'Chybí akce, datum akce nebo počet kusů.' });
+  const result = await store.updateBucket(req.user.dataKey, db => {
+    const dup = findDuplicates(db, p);
+    if (dup.certain.length) return { status: 409, body: { error: 'Nákup už v TicketVaultu je (stejné číslo objednávky).', duplicate: true, ticketIds: dup.certain.map(t => t.id) } };
+    if (dup.possible.length && !b.force) return { status: 409, body: { error: 'V TicketVaultu je podobný lístek – zkontroluj, jestli to není stejný nákup.', possibleDuplicate: true, tickets: dup.possible.map(t => ({ id: t.id, event: t.eventName, date: t.eventDate, quantity: t.quantity, account: t.account, section: t.section })) } };
+    const t = buildTicket(p, { subject: '' }, new Date().toISOString());
+    t.notes = `Přidáno z Jarvise (${b.source || 'Silently'}${b.note ? ' · ' + String(b.note).slice(0, 200) : ''})`;
+    db.tickets.push(t);
+    return { status: 200, body: { ok: true, ticket: t } };
+  });
+  res.status(result.status).json(result.body);
 });
 
 router.delete('/ticket/:id', async (req, res) => {

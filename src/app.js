@@ -766,6 +766,13 @@ function populateCountryDatalist() {
 }
 
 // ============ LOAD DATA ============
+// Odkaz přímo do sekce (Jarvis 2, 17. 12. 2026): …/app/#view=todo | listing | payouts | stats | expenses | inbox | memberships | mailboxes | simcards | premierleague | watched | seatiks | syncseats | seatlabs …
+function openViewFromHash() {
+  const v = (location.hash.match(/view=([a-z0-9]+)/i) || [])[1];
+  if (v && document.getElementById('view-' + v)) switchView(v);
+}
+window.addEventListener('hashchange', () => { if (state.currentUser) openViewFromHash(); });
+
 async function init() {
   // Load saved UI preferences (sort, filters) before the first render
   // so the initial view reflects user's last state.
@@ -787,6 +794,7 @@ async function init() {
     state.currentUser = authState.me;
     hideAuthOverlay();
     await proceedAfterLogin();
+    openViewFromHash();
     return;
   }
   // Show login tab by default. User can switch to register tab for first-run

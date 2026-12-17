@@ -132,6 +132,80 @@ async function listTicket(user, body) {
   });
   return { ok: true, test, status: item.status, listingId: item.id, marketplaces: info.marketplaces, ticket: saved };
 }
+// ---- publish: a draft made by listTicket → on sale (Jarvis 2, after Michal's yes to this listing) ----------
+// POST /listings/{id}/publish; the 5-minute sync then marks the ticket "listed" (applyListingStates) – we run it right away.
+async function publishTicket(user, body) {
+  const b = body || {};
+  if (!b.ticketId) throw new SyncSeatsError('Chybí vstupenka.', 400);
+  const t = store.loadBucket(user.dataKey).tickets.find(x => x.id === b.ticketId);
+  if (!t) throw new SyncSeatsError('Vstupenka nenalezena.', 404);
+  const key = keyOf(user);
+  const id = (t.externalIds || {}).syncseatsListingId || (isTestKey(key) && t.listing && t.listing.syncseatsTest && t.listing.syncseatsTest.listingId);
+  if (!id) throw new SyncSeatsError('Vstupenka nemá koncept na SyncSeats – nejdřív ji zalistuj.', 409);
+  const item = await api(key, 'POST', '/listings/' + encodeURIComponent(id) + '/publish', null, null, { 'Idempotency-Key': 'tv-pub-' + String(id).slice(0, 60) });
+  await pollUser(user).catch(e => console.warn('[syncseats] po zveřejnění', e.message));
+  return { ok: true, listingId: id, status: item && item.status, marketplaces: ((item && item.marketplaces) || []).map(m => ({ name: m.name, status: m.status })) };
+}
+// ---- delivery (one click in Jarvis / TicketVault, always started by Michal – never automatic) ----------
+// body: { ticketId, files?: [names from ticket.files], transfer_links?: [url], wallet_links?: [{apple, google}],
+//         buyer_note?, note?, method? = 'transfer_link' }. SyncSeats wants at least one file (ticket PDF or screenshot).
+const NOT_A_TICKET = /rechnung|invoice|faktura|receipt|beleg|quittung|confirmation|bestätigung/i;
+const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', pkpass: 'application/vnd.apple.pkpass' };
+async function deliverTicket(user, body) {
+  const b = body || {};
+  if (!b.ticketId) throw new SyncSeatsError('Chybí vstupenka.', 400);
+  const t = store.loadBucket(user.dataKey).tickets.find(x => x.id === b.ticketId);
+  if (!t) throw new SyncSeatsError('Vstupenka nenalezena.', 404);
+  const key = keyOf(user);
+  if (!/^ssapi_live_/.test(key)) throw new SyncSeatsError('Doručení jde jen s ostrým klíčem SyncSeats.', 409);
+  const ext = t.externalIds || {};
+  const sales = ((await api(key, 'GET', '/sales', null, { status: 'awaiting_delivery', limit: 100 })).data || [])
+    .filter(s => String(s.id) === String(ext.syncseatsOrderId || '') || (ext.syncseatsListingId && String(s.listing_id) === String(ext.syncseatsListingId)));
+  if (sales.length !== 1) throw new SyncSeatsError(sales.length ? 'Ke vstupence sedí víc prodejů – doruč ručně v SyncSeats.' : 'Na SyncSeats není prodej čekající na doručení pro tuhle vstupenku.', 409);
+  const sale = sales[0];
+  const names = Array.isArray(b.files) ? b.files : [];
+  const bad = names.filter(n => NOT_A_TICKET.test(n));
+  if (bad.length) throw new SyncSeatsError('Tohle nejsou lístky: ' + bad.join(', '), 400);
+  const files = names.map(n => {
+    const f = (t.files || []).find(x => x.name === n);
+    if (!f) throw new SyncSeatsError('Soubor u vstupenky není: ' + n, 404);
+    const p = store.filePath(user.dataKey, f.inboxId, f.name);
+    const type = MIME[String(n).split('.').pop().toLowerCase()];
+    if (!type) throw new SyncSeatsError('Nepodporovaný typ souboru: ' + n, 400);
+    return { name: n, type, buf: require('fs').readFileSync(p) };
+  });
+  // A screenshot made by the caller (e.g. Jarvis captures the SeatLabs link page) – SyncSeats wants a file with links too.
+  for (const f of (Array.isArray(b.inline_files) ? b.inline_files : []).slice(0, 10)) {
+    const type = MIME[String(f.name || '').split('.').pop().toLowerCase()];
+    if (!type || !f.base64) throw new SyncSeatsError('Neplatný přiložený soubor: ' + (f.name || '?'), 400);
+    if (NOT_A_TICKET.test(f.name)) throw new SyncSeatsError('Tohle nejsou lístky: ' + f.name, 400);
+    files.push({ name: String(f.name), type, buf: Buffer.from(String(f.base64), 'base64') });
+  }
+  if (!files.length) throw new SyncSeatsError('SyncSeats chce aspoň jeden soubor (PDF lístku nebo snímek).', 400);
+  const transfer = (b.transfer_links || []).filter(Boolean), wallet = (b.wallet_links || []).filter(w => w && (w.apple || w.google));
+  const up = await api(key, 'POST', `/sales/${sale.id}/delivery/uploads`, { files: files.map(f => ({ content_type: f.type, size: f.buf.length })) }, null, { 'Idempotency-Key': `tv-up-${sale.id}-${files.length}` });
+  for (let i = 0; i < (up.uploads || []).length; i++) {
+    const x = up.uploads[i];
+    const r = await fetch(x.upload_url, { method: x.method || 'PUT', headers: x.headers, body: files[i].buf, signal: AbortSignal.timeout(60000) });
+    if (!r.ok) throw new SyncSeatsError(`Nahrání souboru ${files[i].name} selhalo (${r.status}).`, 424);
+  }
+  const req = { method: b.method || 'transfer_link', upload_ids: (up.uploads || []).map(x => x.id),
+    ...(transfer.length ? { transfer_links: transfer } : {}), ...(wallet.length ? { wallet_links: wallet } : {}),
+    ...(b.buyer_note ? { buyer_note: String(b.buyer_note).slice(0, 1000) } : {}), ...(b.note ? { note: String(b.note).slice(0, 1000) } : {}) };
+  const d = await api(key, 'POST', `/sales/${sale.id}/delivery`, req, null, { 'Idempotency-Key': `tv-del-${sale.id}` });
+  const now = new Date().toISOString();
+  await store.updateBucket(user.dataKey, db => {
+    const x = db.tickets.find(y => y.id === t.id);
+    if (!x) return null;
+    x.status = 'delivered';
+    // SeatLabs order ids go to delivery.links so the app never hands the same link to another buyer (usedOrderIds)
+    const seatlabs = (Array.isArray(b.order_ids) ? b.order_ids : []).filter(Boolean).map(id => ({ orderId: String(id) }));
+    x.delivery = { ...(x.delivery || {}), deliveredAt: now, via: 'SyncSeats API', saleId: String(sale.id), files: names, links: [...((x.delivery && x.delivery.links) || []), ...seatlabs], linkCount: transfer.length + wallet.length };
+    x.updated = x._serverAt = now;
+    return x;
+  });
+  return { ok: true, saleId: sale.id, status: d && d.status, marketplace: sale.marketplace && sale.marketplace.name };
+}
 // ---- sales -----------------------------------------------------------------------------
 function stagesOf(sale) {
   if (sale.status === 'cancelled' || sale.status === 'failed') return ['cancelled'];
@@ -238,4 +312,4 @@ function startPoller() {
   setInterval(pollAll, POLL_MINUTES * 60000);
 }
 
-module.exports = { status, setKey, searchEvents, listTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection, _applyListingStates: applyListingStates };
+module.exports = { status, setKey, searchEvents, listTicket, publishTicket, deliverTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection, _applyListingStates: applyListingStates };
