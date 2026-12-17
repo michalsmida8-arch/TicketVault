@@ -494,28 +494,6 @@
     return errors;
   }
 
-  // For Jarvis over CDP (Michal, 17. 12.): SeatLabs links for one sold ticket row.
-  // generate:false only looks (free); generate:true is called ONLY after Michal confirmed the cost —
-  // it generates from the ticket's own membership (the one whose e-mail / member id = ticket.account).
-  async function forAgent(ticketId, opts = {}) {
-    const t = ((state.db && state.db.tickets) || []).find(x => x.id === ticketId);
-    if (!t) return { ok: false, error: 'Vstupenka nenalezena' };
-    const need = qtyOf(t);
-    const look = async () => candidatesFor(t, (await loadLinks(true)).links, new Set([t.id])).filter(l => inSoldBlock(t, l)).slice(0, need);
-    let have = await look();
-    const errors = [];
-    if (opts.generate && have.length < need) {
-      const own = membershipsFor(t).filter(x => x.own).map(x => x.m);
-      if (!own.length) return { ok: false, error: 'Členství účtu ' + (t.account || '?') + ' není v Členství – vygeneruj ručně v TicketVaultu', missing: need - have.length };
-      errors.push(...await generateFor(t, own, () => {}));
-      have = await look();
-    }
-    const missing = Math.max(0, need - have.length);
-    return { ok: !missing, errors, missing, cost: missing * LAB_PRICE, currency: 'GBP',
-      links: have.map(l => ({ orderId: l.orderId, block: l.block, row: l.row, seat: l.seat, type: l.type, game: l.game,
-        url: l.link || l.pdf || l.ios || l.android, ios: l.ios || null, android: l.android || null, link: l.link || null, pdf: l.pdf || null })) };
-  }
-
   // Arsenal (Michal, 12. 10.): refresh the membership's Digital Pass (re-generating costs nothing), take its
   // Google Wallet link (pay.google.com/gp/v/save/…, via mobile-pass.com/api/redirect/<code>) and turn it into
   // a one-time ticket link (module "arsenal ticket"). The pass itself is never sent to a buyer.
@@ -559,5 +537,5 @@
     setInterval(() => autoRun({ quiet: true }), 10 * 60000);
   }
 
-  window.__delivery = { open, autoRun, rowButton, loadLinks, forAgent, _match: { sameMatch, sides, words, seatSet, candidatesFor, allocate, buildEmail, generateBody, membershipsFor } };
+  window.__delivery = { open, autoRun, rowButton, loadLinks, _match: { sameMatch, sides, words, seatSet, candidatesFor, allocate, buildEmail, generateBody, membershipsFor } };
 })();
