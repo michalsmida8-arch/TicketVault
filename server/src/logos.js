@@ -132,7 +132,9 @@ router.get('/resolve', (req, res) => {
   for (const [kind, names] of [['team', list(req.query.team)], ['artist', list(req.query.artist)]]) {
     for (const name of names) {
       const key = keyOf(kind, name);
-      const hit = index[key];
+      let hit = index[key];
+      // index survived but the picture did not (Arsenal, Palace, Fulham, Spurs on 17. 12.) → fetch it again
+      if (hit && hit.file && !fs.existsSync(path.join(DIR, hit.file))) { delete index[key]; hit = null; }
       if (hit && (hit.file || Date.now() - hit.at < RETRY_MISS_MS)) { logos[key] = hit.file ? '/logos/f/' + hit.file : null; continue; }
       pending.push(key);
       if (!queued.has(key)) { queued.add(key); queue.push({ kind, name, key }); }
