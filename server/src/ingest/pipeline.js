@@ -207,7 +207,8 @@ async function ingestParsedMail(mail, ctx) {
   }
   // Deliveries without an order number (e.g. "mobile tickets available"): match by
   // event date + a shared significant word in the event name.
-  if (!dupOf && parsed.eventKind === 'delivery' && parsed.eventDate && parsed.event) {
+  // A delivery WITH its own order number is a separate order (3 Palace orders on 17. 12. were swallowed as one).
+  if (!dupOf && parsed.eventKind === 'delivery' && !parsed.orderId && parsed.eventDate && parsed.event) {
     dupOf = findSameEvent(store.loadBucket(ctx.dataKey), parsed);
   }
   // Same match, but ticket numbers we have never seen = MORE tickets (one mail per
