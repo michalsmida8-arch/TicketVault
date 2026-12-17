@@ -152,4 +152,28 @@ async function triage(from, subject) {
   }
 }
 
-module.exports = { extractFromMail, htmlToText, ExtractionSchema, triage };
+// SyncSeats asks which marketplace category / stand a listing belongs to (Michal 18. 12.: answer it within minutes).
+// Returns one of the options verbatim, or null when unsure. Sonnet (Haiku picked an away section for a home block),
+// with the answers already given as examples (data/state/ss-choices.json). ~0.005 $ per call.
+const CHOICES_FILE = path.join(cfg.DATA_DIR, 'state', 'ss-choices.json');
+function pastChoices() { try { return JSON.parse(fs.readFileSync(CHOICES_FILE, 'utf8')); } catch { return []; } }
+function rememberChoice(x) {
+  const all = pastChoices().filter(y => !(y.venue === x.venue && y.section === x.section && y.marketplace === x.marketplace && y.kind === x.kind));
+  all.push(x);
+  try { fs.mkdirSync(path.dirname(CHOICES_FILE), { recursive: true }); fs.writeFileSync(CHOICES_FILE, JSON.stringify(all.slice(-300), null, 1)); } catch { /* best effort */ }
+}
+async function pickOption({ event, venue, section, row, kind, marketplace, options }) {
+  const examples = pastChoices().filter(x => x.venue && venue && x.venue.toLowerCase() === String(venue).toLowerCase()).slice(-15)
+    .map(x => `- ${x.section} → ${x.marketplace} ${x.kind}: ${x.option}`).join('\n');
+  const r = await getClient().messages.create({
+    model: process.env.CHOICE_MODEL || 'claude-sonnet-5',
+    max_tokens: 60,
+    system: 'You map a ticket to a marketplace category for a ticket reseller. Use the stadium layout (stand names, sides, tiers, block numbering). Section codes are usually stand initials (e.g. at Selhurst Park AW = Arthur Wait, HRU = Holmesdale Road Upper, MS = Main Stand). Choose an away / guest option ONLY if the ticket section itself says away/guest/Gäste. Reply with exactly one option copied verbatim, or NONE if you are not sure.',
+    messages: [{ role: 'user', content: `Event: ${event}\nVenue: ${venue || '?'}\nTicket section: ${section}\nRow: ${row || '?'}\nMarketplace: ${marketplace}, question: ${kind}\n` +
+      (examples ? `Earlier answers at this venue:\n${examples}\n` : '') + `Options:\n${options.map(o => '- ' + o).join('\n')}` }]
+  });
+  const text = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim().replace(/^[-"' ]+|["' .]+$/g, '');
+  return options.find(o => o === text) || options.find(o => o.toLowerCase() === text.toLowerCase()) || null;
+}
+
+module.exports = { extractFromMail, htmlToText, ExtractionSchema, triage, pickOption, rememberChoice };

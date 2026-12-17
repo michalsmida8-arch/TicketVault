@@ -266,10 +266,46 @@ async function syncListings(user, key) {
   return marked;
 }
 
+// Marketplaces waiting for a fan section / category (Michal 18. 12.: must not wait for the morning agent).
+// fan_section by rule (away-sounding section → away, else home); category/seating by the cheap model; unsure = left alone.
+const AWAY = /g(a|ä)st|away|guest|visitor|hostu|hoste/i;
+function fanOption(section, options) {
+  const away = AWAY.test(section);
+  return options.find(o => (away ? /^away/i : /^home fans?$/i).test(o)) || options.find(o => (away ? /away|visitor/i : /home/i).test(o)) || null;
+}
+const choiceTried = new Map();   // listing|marketplace|kind -> time of an unsure answer (retry after 6 h)
+async function autoChoices(user, key) {
+  if (isTestKey(key)) return 0;
+  const tickets = store.loadBucket(user.dataKey).tickets.filter(t => /^(available|listed)$/i.test(t.status || 'available') && (t.externalIds || {}).syncseatsListingId);
+  let done = 0;
+  for (const t of tickets) {
+    const id = t.externalIds.syncseatsListingId;
+    let l = await api(key, 'GET', '/listings/' + encodeURIComponent(id)).catch(() => null);
+    for (const m of (l && l.marketplaces) || []) {
+      if (m.status !== 'needs_action' || !m.action || !(m.action.options || []).length) continue;
+      const k = `${id}|${m.id}|${m.action.kind}`;
+      if (Date.now() - (choiceTried.get(k) || 0) < 6 * 3600000) continue;
+      const options = m.action.options.map(o => o.id);
+      const section = [t.section, l.section].filter(Boolean).join(' / ');
+      const pick = m.action.kind === 'fan_section' ? fanOption(section, options)
+        : await require('./ingest/llm').pickOption({ event: (l.event && l.event.name) || t.eventName, venue: (l.event && l.event.venue) || t.venue,
+          section, row: t.row, kind: m.action.kind, marketplace: m.name, options }).catch(e => { console.warn('[syncseats] choice llm', e.message); return null; });
+      if (!pick) { choiceTried.set(k, Date.now()); console.log(`[syncseats] choice ${m.name} ${m.action.kind} for ${t.eventName} ${section}: unsure, left for Michal`); continue; }
+      l = await api(key, 'GET', '/listings/' + encodeURIComponent(id)).catch(() => l);
+      const r = await api(key, 'POST', `/listings/${id}/marketplaces/${m.id}/choice`, { kind: m.action.kind, option_id: pick }, null, { 'If-Match': l.version })
+        .catch(e => { console.warn('[syncseats] choice', e.message); return null; });
+      if (r) require('./ingest/llm').rememberChoice({ venue: (l.event && l.event.venue) || t.venue || '', section, marketplace: m.name, kind: m.action.kind, option: pick, at: new Date().toISOString() });
+      if (r) { done++; console.log(`[syncseats] choice ${m.name} ${m.action.kind} = ${pick} (${t.eventName}, ${section})`); }
+    }
+  }
+  return done;
+}
+
 async function pollUser(user) {
   const key = keyOf(user);
   if (!key) return { skipped: true };
   const listed = await syncListings(user, key).catch(e => { console.warn('[syncseats] listings', e.message); return 0; });
+  await autoChoices(user, key).catch(e => console.warn('[syncseats] choices', e.message));
   const purchases = isTestKey(key) ? 0 : await require('./syncseats-inventory').syncPurchases(user, key, api, searchEvents)
     .catch(e => { console.warn('[syncseats] inventory', e.message); return 0; });
   const { ingestSale } = require('./ingest/pipeline');
@@ -312,4 +348,4 @@ function startPoller() {
   setInterval(pollAll, POLL_MINUTES * 60000);
 }
 
-module.exports = { status, setKey, searchEvents, listTicket, publishTicket, deliverTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection, _applyListingStates: applyListingStates };
+module.exports = { status, setKey, searchEvents, listTicket, publishTicket, deliverTicket, pollUser, startPoller, keyOf, isTestKey, SyncSeatsError, _stagesOf: stagesOf, _parsedFor: parsedFor, _draftBody: draftBody, _shortSection: shortSection, _applyListingStates: applyListingStates, _fanOption: fanOption };

@@ -719,3 +719,11 @@ test('delivery method: PDF, Palace wallet, SeatLabs club, Ticketmaster via Silen
   assert.match(deliveryMethod({ purchasePlatform: 'Manchester City' }), /SeatLabs/);
   assert.match(deliveryMethod({ purchasePlatform: 'Ticketmaster', eventName: 'Stray Kids', account: 'a@b.c' }), /Silently.*a@b\.c/);
 });
+
+test('SyncSeats fan section by rule: away-sounding section → away, else home', () => {
+  const { _fanOption } = require('../src/syncseats');
+  const opts = ['No Fan Restrictions', 'Crystal Palace FC', 'Arsenal FC', 'Away Fans', 'Home Fans', 'Neutral Fans'];
+  assert.equal(_fanOption('AW-W', opts), 'Home Fans');
+  assert.equal(_fanOption('Gästeblock 38', opts), 'Away Fans');
+  assert.equal(_fanOption('Rang 134', ['Category A']), null);
+});
