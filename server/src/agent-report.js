@@ -14,6 +14,18 @@ const brief = (t, now) => ({ id: t.id, event: t.eventName, date: dayOf(t), time:
   cost: t.purchasePrice, currency: t.currency, account: t.account || '',
   listing: t.listing ? { platform: t.listing.platform || null, status: t.listing.status || null, price: t.listing.price ?? null, currency: t.listing.currency || null } : null });
 
+// How a sold ticket gets to the buyer (Michal 17. 12.): PDFs and club passes we can send; Ticketmaster
+// transfers go through Silently (Transfer task, Michal fills the buyer in on the Silently page and confirms).
+const SEATLABS_CLUB = /arsenal|manchester city|man city|manchester united|man utd|tottenham|spurs|chelsea|fulham|newcastle|bayern/i;
+function deliveryMethod(t) {
+  const plat = String(t.purchasePlatform || '');
+  if ((t.files || []).some(f => /\.pdf$/i.test(f.name || ''))) return 'PDF z e-mailu';
+  if (/ticketmaster/i.test(plat) && /crystal palace/i.test(t.eventName || '')) return 'Wallet odkazy z e-mailu (Palace)';
+  if (SEATLABS_CLUB.test(plat)) return 'SeatLabs (' + plat + ')';
+  if (/ticketmaster/i.test(plat)) return 'Převod Ticketmaster přes Silently (účet ' + (t.account || '?') + ')';
+  return 'ručně (' + (plat || 'neznámý zdroj') + ')';
+}
+
 // tickets: TicketVault tickets; ss: { listings: [...], sales: [...] } from the SyncSeats API (empty when no key).
 function buildReport(tickets, ss, now = Date.now()) {
   const future = tickets.filter(t => dayOf(t) && daysTo(t, now) >= 0);
@@ -25,7 +37,7 @@ function buildReport(tickets, ss, now = Date.now()) {
     const ssId = (t.externalIds || {}).syncseatsListingId;
     if (t.status === 'available' && !(t.listing && t.listing.status === 'listed')) out.unlisted.push(b);
     if (OPEN.has(t.status) && b.days <= 3) out.burning.push(b);
-    if (t.status === 'sold' && b.days <= 5) out.undelivered.push({ ...b, buyer: t.buyerName || '', buyerEmail: t.buyerEmail || '', platform: t.platform || '', draftAt: (t.delivery || {}).draftAt || null });
+    if (t.status === 'sold' && b.days <= 5) out.undelivered.push({ ...b, buyer: t.buyerName || '', buyerEmail: t.buyerEmail || '', platform: t.platform || '', draftAt: (t.delivery || {}).draftAt || null, method: deliveryMethod(t) });
     if (ssId && OPEN.has(t.status)) {
       const l = ssById.get(String(ssId));
       if (!l) out.syncseatsMismatch.push({ ...b, problem: 'listing na SyncSeats neexistuje (smazaný / akce skončila)' });
@@ -72,4 +84,4 @@ async function run(username = 'msmida') {
   return buildReport(store.loadBucket(u.dataKey).tickets, ss);
 }
 
-module.exports = { buildReport, run };
+module.exports = { buildReport, run, deliveryMethod };

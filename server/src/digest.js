@@ -5,6 +5,7 @@
 const cfg = require('./config');
 const store = require('./store');
 const notify = require('./notify');
+const { deliveryMethod } = require('./agent-report');
 
 function buildDigest(user) {
   const db = store.loadBucket(user.dataKey);
@@ -93,7 +94,10 @@ async function runDeadlineAlerts(now = new Date()) {
     const list = fresh.filter(a => a.level === 'list');
     const lines = [];
     if (deliver.length) lines.push(['🚚 Doruč vstupenky (' + deliver.length + ')',
-      deliver.map(a => '• ' + a.t.eventName + ' · ' + (a.t.quantity || 1) + ' ks · ' + when(a.d) + (a.t.platform ? ' · ' + a.t.platform : '')).join('\n')]);
+      deliver.map(a => '• ' + a.t.eventName + ' · ' + (a.t.quantity || 1) + ' ks · ' + when(a.d) + (a.t.platform ? ' · prodáno přes ' + a.t.platform : '') +
+        '\n   ' + [a.t.section, a.t.row && 'řada ' + a.t.row, a.t.seat && 'místa ' + a.t.seat].filter(Boolean).join(', ') +
+        (a.t.buyerName || a.t.buyerEmail ? '\n   kupující: ' + [a.t.buyerName, a.t.buyerEmail].filter(Boolean).join(', ') : '') +
+        '\n   jak: ' + deliveryMethod(a.t) + (a.t.delivery && a.t.delivery.draftAt ? ' · koncept e-mailu hotový' : '')).join('\n')]);
     if (list.length) lines.push(['🏷️ Nezalistované vstupenky (' + list.length + ')',
       list.map(a => '• ' + a.t.eventName + ' · ' + (a.t.quantity || 1) + ' ks · ' + when(a.d)).join('\n')]);
     if (wantsPush) {
