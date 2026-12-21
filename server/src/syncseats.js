@@ -191,8 +191,8 @@ async function deliverTicket(user, body) {
   }
   const req = { method: b.method || 'transfer_link', upload_ids: (up.uploads || []).map(x => x.id),
     ...(transfer.length ? { transfer_links: transfer } : {}), ...(wallet.length ? { wallet_links: wallet } : {}),
-    ...(b.buyer_note ? { buyer_note: String(b.buyer_note).slice(0, 1000) } : {}), ...(b.note ? { note: String(b.note).slice(0, 1000) } : {}) };
-  const d = await api(key, 'POST', `/sales/${sale.id}/delivery`, req, null, { 'Idempotency-Key': `tv-del-${sale.id}` });
+    ...(b.buyer_note ? { buyer_note: String(b.buyer_note).slice(0, 300) } : {}), ...(b.note ? { note: String(b.note).slice(0, 500) } : {}) };
+  const d = await api(key, 'POST', `/sales/${sale.id}/delivery`, req, null, { 'Idempotency-Key': `tv-del-${sale.id}-` + require('crypto').createHash('sha1').update(JSON.stringify(req)).digest('hex').slice(0, 12) });   // content in the key: a corrected retry is a new request
   const now = new Date().toISOString();
   await store.updateBucket(user.dataKey, db => {
     const x = db.tickets.find(y => y.id === t.id);
