@@ -27,8 +27,9 @@ async function checkUser(user, now = Date.now()) {
     const sales = (await ssGet(key, '/sales?status=awaiting_delivery&limit=100').catch(() => ({ data: [] }))).data || [];
     for (const s of sales) {
       const due = Date.parse(s.deliver_by);
-      if (!(due - now < 3 * H && due - now > -2 * H)) continue;
-      out.push(callMichal(`Prodej na ${(s.event && s.event.name) || 'akci'}, ${s.quantity} kusy přes ${(s.marketplace && s.marketplace.name) || 'SyncSeats'}, je potřeba doručit do ${hm(due)}.`, 'ss-deliver:' + s.id));
+      // overdue counts too: marketplaces sometimes sell with a deadline already in the past (Palace HRU-S, 24. 12.); call.js calls once per sale
+      if (!(due - now < 3 * H) || Date.parse((s.event && s.event.starts_at) || 0) < now) continue;   // not for events already over (Bradford)
+      out.push(callMichal(`Prodej na ${(s.event && s.event.name) || 'akci'}, ${s.quantity} kusy přes ${(s.marketplace && s.marketplace.name) || 'SyncSeats'}, ${due < now ? "termín doručení už uplynul, doruč hned" : "je potřeba doručit do " + hm(due)}.`, 'ss-deliver:' + s.id));
     }
     const listings = (await ssGet(key, '/listings?limit=100').catch(() => ({ data: [] }))).data || [];
     for (const l of listings) {
