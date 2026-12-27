@@ -20,7 +20,7 @@ const SEATLABS_CLUB = /arsenal|manchester city|man city|manchester united|man ut
 function deliveryMethod(t) {
   const plat = String(t.purchasePlatform || '');
   if ((t.files || []).some(f => /\.pdf$/i.test(f.name || ''))) return 'PDF z e-mailu';
-  if (/ticketmaster/i.test(plat) && /crystal palace/i.test(t.eventName || '')) return 'Wallet odkazy z e-mailu (Palace)';
+  if (/ticketmaster/i.test(plat) && /crystal palace/i.test(t.eventName || '')) return 'SeatLabs z Wallet odkazu v e-mailu (Palace) – odkaz neotvírat';
   if (SEATLABS_CLUB.test(plat)) return 'SeatLabs (' + plat + ')';
   if (/ticketmaster/i.test(plat)) return 'Převod Ticketmaster přes Silently (účet ' + (t.account || '?') + ')';
   return 'ručně (' + (plat || 'neznámý zdroj') + ')';

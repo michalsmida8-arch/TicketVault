@@ -715,7 +715,7 @@ test('agent report: unlisted, burning, undelivered, personal skipped, SyncSeats 
 test('delivery method: PDF, Palace wallet, SeatLabs club, Ticketmaster via Silently', () => {
   const { deliveryMethod } = require('../src/agent-report');
   assert.match(deliveryMethod({ purchasePlatform: 'Ticketmaster', files: [{ name: 'eTicket.pdf' }] }), /PDF/);
-  assert.match(deliveryMethod({ purchasePlatform: 'Ticketmaster', eventName: 'Crystal Palace v Arsenal' }), /Wallet/);
+  assert.match(deliveryMethod({ purchasePlatform: 'Ticketmaster', eventName: 'Crystal Palace v Arsenal' }), /SeatLabs/);
   assert.match(deliveryMethod({ purchasePlatform: 'Manchester City' }), /SeatLabs/);
   assert.match(deliveryMethod({ purchasePlatform: 'Ticketmaster', eventName: 'Stray Kids', account: 'a@b.c' }), /Silently.*a@b\.c/);
 });
