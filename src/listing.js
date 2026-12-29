@@ -198,7 +198,14 @@
     const pickSection = sc => {
       const secs = sc.sections.filter(x => !x.isZone);
       let sec = secs.find(x => n(x.name) === want);
-      if (!sec && num) { const hits = secs.filter(x => (n(x.name).match(/(\d+[a-z]?)$/) || [])[1] === num); if (hits.length === 1) sec = hits[0]; }
+      if (!sec && num) {
+        let hits = secs.filter(x => (n(x.name).match(/(\d+[a-z]?)$/) || [])[1] === num);
+        // "126 Upper Tier" → "Shortside Upper 126", not "VIP Executive Box 126" (Arsenal v Ipswich, 29. 12.)
+        const vip = /\b(vip|box|boxes|hospitality|lounge|club|suite|executive|diamond)\b/;
+        if (hits.length > 1 && !vip.test(want)) hits = hits.filter(x => !vip.test(n(x.name)));
+        if (hits.length > 1) { const tier = (want.match(/\b(upper|lower|middle|central)\b/g) || []); const t = hits.filter(x => tier.every(w => n(x.name).includes(w))); if (t.length) hits = t; }
+        if (hits.length === 1) sec = hits[0];
+      }
       return sec || null;
     };
     // Setting the same value twice does not fire Vue's watcher, so clear first.
